@@ -9,8 +9,10 @@ export declare class LIDMappingStore {
     onMappingStored?: (mapping: LIDMapping) => void;
     private readonly inflightLIDLookups;
     private readonly inflightPNLookups;
+    private readonly notifyingMappings;
     private storeQueue;
     constructor(keys: SignalKeyStoreWithTransaction, logger: ILogger, pnToLIDFunc?: (jids: string[]) => Promise<LIDMapping[] | undefined>, onMappingStored?: (mapping: LIDMapping) => void);
+    private extractNormalizedPair;
     storeLIDPNMappings(pairs: LIDMapping[]): Promise<void>;
     private storeLIDPNMappingsImpl;
     getLIDForPN(pn: string): Promise<string | null>;

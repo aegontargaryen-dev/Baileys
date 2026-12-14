@@ -203,12 +203,12 @@ export type BufferedEventData = {
             [uqId: string]: WAMessage;
         };
         empty: boolean;
-        isLatest: boolean;
+        isLatest?: boolean;
         progress?: number | null;
         syncType?: proto.HistorySync.HistorySyncType;
         pastParticipants?: proto.IPastParticipants[];
         chunkOrder?: number | null;
-        peerDataRequestSessionId?: string;
+        peerDataRequestSessionId?: string | null;
     };
     chatUpserts: {
         [jid: string]: Chat;
