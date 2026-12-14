@@ -56,6 +56,24 @@ describe('LIDMappingStore', () => {
 			await Promise.all([lidMappingStore.storeLIDPNMappings([pair]), lidMappingStore.storeLIDPNMappings([pair])])
 			expect(onMappingStored).toHaveBeenCalledTimes(1)
 		})
+
+		it('does not ping-pong when concurrent conflicting LIDs trigger a re-entrant onMappingStored echo', async () => {
+			const pairA = { lid: '175389418717316@lid', pn: '5514991559494@s.whatsapp.net' }
+			const pairB = { lid: '191895481413822@lid', pn: '5514991559494@s.whatsapp.net' }
+			const reentrantCalls: Promise<void>[] = []
+
+			onMappingStored.mockImplementation(mapping => {
+				reentrantCalls.push(lidMappingStore.storeLIDPNMappings([mapping]))
+			})
+
+			await Promise.all([lidMappingStore.storeLIDPNMappings([pairA]), lidMappingStore.storeLIDPNMappings([pairB])])
+			await Promise.all(reentrantCalls)
+
+			expect(mockKeys.set).toHaveBeenCalledTimes(2)
+			expect(onMappingStored).toHaveBeenCalledTimes(2)
+			expect(onMappingStored).toHaveBeenNthCalledWith(1, pairA)
+			expect(onMappingStored).toHaveBeenNthCalledWith(2, pairB)
+		})
 	})
 
 	describe('getPNForLID', () => {

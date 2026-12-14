@@ -118,23 +118,34 @@ export const extractAddressingContext = (stanza: BinaryNode) => {
 	let recipientAlt: string | undefined
 
 	const sender = stanza.attrs.participant || stanza.attrs.from
+	const recipient = stanza.attrs.recipient
 	const addressingMode = stanza.attrs.addressing_mode || (sender?.endsWith('lid') ? 'lid' : 'pn')
 
 	if (addressingMode === 'lid') {
 		// Message is LID-addressed: sender is LID, extract corresponding PN
 		// without device data
-		senderAlt = stanza.attrs.participant_pn || stanza.attrs.sender_pn || stanza.attrs.peer_recipient_pn
-		recipientAlt = stanza.attrs.recipient_pn
+		senderAlt = stanza.attrs.participant_pn || stanza.attrs.sender_pn
 		// with device data
 		//if (sender && senderAlt) senderAlt = transferDevice(sender, senderAlt)
 	} else {
 		// Message is PN-addressed: sender is PN, extract corresponding LID
 		// without device data
-		senderAlt = stanza.attrs.participant_lid || stanza.attrs.sender_lid || stanza.attrs.peer_recipient_lid
-		recipientAlt = stanza.attrs.recipient_lid
+		senderAlt = stanza.attrs.participant_lid || stanza.attrs.sender_lid
 
 		//with device data
 		//if (sender && senderAlt) senderAlt = transferDevice(sender, senderAlt)
+	}
+
+	if (recipient) {
+		if (isLidUser(recipient) || isHostedLidUser(recipient)) {
+			recipientAlt = stanza.attrs.recipient_pn || stanza.attrs.peer_recipient_pn
+		} else if (isPnUser(recipient) || isHostedPnUser(recipient)) {
+			recipientAlt = stanza.attrs.recipient_lid || stanza.attrs.peer_recipient_lid
+		}
+	} else if (addressingMode === 'lid') {
+		recipientAlt = stanza.attrs.recipient_pn || stanza.attrs.peer_recipient_pn
+	} else {
+		recipientAlt = stanza.attrs.recipient_lid || stanza.attrs.peer_recipient_lid
 	}
 
 	return {
@@ -153,6 +164,7 @@ export function decodeMessageNode(stanza: BinaryNode, meId: string, meLid: strin
 	let chatId: string
 	let author: string
 	let fromMe = false
+	let isRecipientChat = false
 
 	const msgId = stanza.attrs.id
 	const from = stanza.attrs.from
@@ -185,6 +197,7 @@ export function decodeMessageNode(stanza: BinaryNode, meId: string, meLid: strin
 			}
 
 			chatId = recipient
+			isRecipientChat = true
 		} else {
 			// Peer-routed self stanzas (history sync, app-state sync, etc.) arrive
 			// with `from` set to our own device but no `recipient` attribute —
@@ -245,8 +258,13 @@ export function decodeMessageNode(stanza: BinaryNode, meId: string, meLid: strin
 
 	const key: WAMessageKey = {
 		remoteJid: chatId,
-		// a bot has no PN/LID alternate; never map our own alternate onto the bot's chat
-		remoteJidAlt: !isJidGroup(chatId) && !isJidMetaAI(chatId) ? addressingContext.senderAlt : undefined,
+		// a bot has no PN/LID alternate; never map our own alternate onto the bot's chat or a recipient's chat
+		remoteJidAlt:
+			!isJidGroup(chatId) && !isJidMetaAI(chatId)
+				? isRecipientChat
+					? addressingContext.recipientAlt
+					: addressingContext.senderAlt
+				: undefined,
 		remoteJidUsername: !isJidGroup(chatId)
 			? stanza.attrs.peer_recipient_username || stanza.attrs.recipient_username
 			: undefined,
