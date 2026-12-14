@@ -201,6 +201,27 @@ export const makeEventBuffer = (logger: ILogger): BaileysBufferableEventEmitter 
 				}
 			}
 
+			if (isBuffering && event === 'messaging-history.set' && !data.historySets.empty) {
+				const incomingRequestId = (evData as BaileysEventMap['messaging-history.set']).peerDataRequestSessionId ?? null
+				const bufferedRequestId = data.historySets.peerDataRequestSessionId ?? null
+				if (bufferedRequestId !== incomingRequestId) {
+					ev.emit('event', {
+						'messaging-history.set': {
+							chats: Object.values(data.historySets.chats),
+							messages: Object.values(data.historySets.messages),
+							contacts: Object.values(data.historySets.contacts),
+							pastParticipants: data.historySets.pastParticipants,
+							syncType: data.historySets.syncType,
+							progress: data.historySets.progress,
+							isLatest: data.historySets.isLatest,
+							chunkOrder: data.historySets.chunkOrder,
+							peerDataRequestSessionId: data.historySets.peerDataRequestSessionId
+						}
+					})
+					data.historySets = makeBufferData().historySets
+				}
+			}
+
 			if (isBuffering && BUFFERABLE_EVENT_SET.has(event)) {
 				append(data, historyCache, event as BufferableEvent, evData, logger)
 				return true
@@ -271,7 +292,7 @@ const makeBufferData = (): BufferedEventData => {
 			chats: {},
 			messages: {},
 			contacts: {},
-			isLatest: false,
+			isLatest: undefined,
 			empty: true
 		},
 		chatUpserts: {},
@@ -379,7 +400,9 @@ function append<E extends BufferableEvent>(
 			data.historySets.progress = eventData.progress
 			data.historySets.chunkOrder = eventData.chunkOrder
 			data.historySets.peerDataRequestSessionId = eventData.peerDataRequestSessionId
-			data.historySets.isLatest = eventData.isLatest || data.historySets.isLatest
+			if (eventData.isLatest !== undefined) {
+				data.historySets.isLatest = eventData.isLatest || Boolean(data.historySets.isLatest)
+			}
 
 			break
 		case 'chats.upsert':

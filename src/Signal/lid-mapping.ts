@@ -18,6 +18,7 @@ export class LIDMappingStore {
 
 	private readonly inflightLIDLookups = new Map<string, Promise<LIDMapping[] | null>>()
 	private readonly inflightPNLookups = new Map<string, Promise<LIDMapping[] | null>>()
+	private readonly notifyingMappings = new Set<string>()
 	private storeQueue: Promise<void> = Promise.resolve()
 
 	constructor(
@@ -32,12 +33,36 @@ export class LIDMappingStore {
 		this.onMappingStored = onMappingStored
 	}
 
+	private extractNormalizedPair(lid: string, pn: string): { pnUser: string; lidUser: string } | null {
+		if (!((isLidUser(lid) && isPnUser(pn)) || (isPnUser(lid) && isLidUser(pn)))) {
+			return null
+		}
+
+		const actualLid = isLidUser(lid) ? lid : pn
+		const actualPn = isLidUser(lid) ? pn : lid
+
+		const lidDecoded = jidDecode(actualLid)
+		const pnDecoded = jidDecode(actualPn)
+		if (!lidDecoded || !pnDecoded) return null
+
+		return { pnUser: pnDecoded.user, lidUser: lidDecoded.user }
+	}
+
 	async storeLIDPNMappings(pairs: LIDMapping[]): Promise<void> {
+		const filteredPairs =
+			this.notifyingMappings.size > 0
+				? pairs.filter(({ lid, pn }) => {
+						const normalized = this.extractNormalizedPair(lid, pn)
+						return !normalized || !this.notifyingMappings.has(`${normalized.pnUser}:${normalized.lidUser}`)
+					})
+				: pairs
+		if (filteredPairs.length === 0) return
+
 		// Serialize batches: the new-or-changed check below reads cache/DB
 		// outside the write transaction, so concurrent duplicate batches
 		// (e.g. a history sync) would otherwise both pass the check and
 		// notify onMappingStored for the same unchanged mapping.
-		const run = this.storeQueue.then(() => this.storeLIDPNMappingsImpl(pairs))
+		const run = this.storeQueue.then(() => this.storeLIDPNMappingsImpl(filteredPairs))
 		this.storeQueue = run.catch(() => {})
 		return run
 	}
@@ -47,19 +72,16 @@ export class LIDMappingStore {
 
 		const validatedPairs: Array<{ pnUser: string; lidUser: string }> = []
 		for (const { lid, pn } of pairs) {
-			if (!((isLidUser(lid) && isPnUser(pn)) || (isPnUser(lid) && isLidUser(pn)))) {
-				this.logger.warn(`Invalid LID-PN mapping: ${lid}, ${pn}`)
+			const normalized = this.extractNormalizedPair(lid, pn)
+			if (!normalized) {
+				if (!((isLidUser(lid) && isPnUser(pn)) || (isPnUser(lid) && isLidUser(pn)))) {
+					this.logger.warn(`Invalid LID-PN mapping: ${lid}, ${pn}`)
+				}
+
 				continue
 			}
 
-			const actualLid = isLidUser(lid) ? lid : pn
-			const actualPn = isLidUser(lid) ? pn : lid
-
-			const lidDecoded = jidDecode(actualLid)
-			const pnDecoded = jidDecode(actualPn)
-			if (!lidDecoded || !pnDecoded) continue
-
-			validatedPairs.push({ pnUser: pnDecoded.user, lidUser: lidDecoded.user })
+			validatedPairs.push(normalized)
 		}
 
 		if (validatedPairs.length === 0) return
@@ -125,6 +147,8 @@ export class LIDMappingStore {
 		}
 
 		for (const [pnUser, lidUser] of Object.entries(pairMap)) {
+			const notifyKey = `${pnUser}:${lidUser}`
+			this.notifyingMappings.add(notifyKey)
 			try {
 				this.onMappingStored?.({
 					lid: `${lidUser}@lid`,
@@ -132,6 +156,8 @@ export class LIDMappingStore {
 				})
 			} catch (err) {
 				this.logger.warn({ err }, 'onMappingStored listener threw')
+			} finally {
+				this.notifyingMappings.delete(notifyKey)
 			}
 		}
 	}

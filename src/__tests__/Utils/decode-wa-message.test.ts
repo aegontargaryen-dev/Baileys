@@ -109,6 +109,99 @@ describe('decodeMessageNode', () => {
 			expect(result.fullMessage.key.participant).toBe(PEER_ID)
 			expect(result.author).toBe(PEER_ID)
 		})
+
+		it('maps recipientAlt (peer_recipient_pn) onto remoteJidAlt for fromMe LID device-sync stanzas without leaking own sender_pn', () => {
+			const peerLid = '175389418717316@lid'
+			const stanza = message({
+				id: 'MSG_SYNC_LID',
+				from: '111111111111111:42@lid',
+				recipient: peerLid,
+				sender_pn: ME_ID,
+				peer_recipient_pn: PEER_ID
+			})
+			const result = decodeMessageNode(stanza, ME_ID, ME_LID)
+
+			expect(result.fullMessage.key.fromMe).toBe(true)
+			expect(result.fullMessage.key.remoteJid).toBe(peerLid)
+			expect(result.fullMessage.key.remoteJidAlt).toBe(PEER_ID)
+		})
+
+		it('does not leak own sender_lid onto remoteJidAlt for fromMe PN device-sync stanzas', () => {
+			const stanza = message({
+				id: 'MSG_SYNC_PN',
+				from: '5511999999999:42@s.whatsapp.net',
+				recipient: PEER_ID,
+				sender_lid: ME_LID
+			})
+			const result = decodeMessageNode(stanza, ME_ID, ME_LID)
+
+			expect(result.fullMessage.key.fromMe).toBe(true)
+			expect(result.fullMessage.key.remoteJid).toBe(PEER_ID)
+			expect(result.fullMessage.key.remoteJidAlt).toBeUndefined()
+		})
+
+		it('uses peer_recipient_pn for a LID recipient even when sender is PN-addressed', () => {
+			const peerLid = '175389418717316@lid'
+			const stanza = message({
+				id: 'MSG_SYNC_MIXED',
+				from: '5511999999999:42@s.whatsapp.net',
+				recipient: peerLid,
+				sender_lid: ME_LID,
+				peer_recipient_pn: PEER_ID
+			})
+			const result = decodeMessageNode(stanza, ME_ID, ME_LID)
+
+			expect(result.fullMessage.key.fromMe).toBe(true)
+			expect(result.fullMessage.key.remoteJid).toBe(peerLid)
+			expect(result.fullMessage.key.remoteJidAlt).toBe(PEER_ID)
+		})
+	})
+
+	describe('envelope LID mapping on fromMe device-sync stanzas', () => {
+		it('never maps own LID to peer_recipient_pn during decrypt()', async () => {
+			const peerLid = '175389418717316@lid'
+			const storedPairs: Array<{ lid: string; pn: string }> = []
+			const mockRepo = {
+				lidMapping: {
+					getLIDForPN: async () => null,
+					storeLIDPNMappings: async (pairs: Array<{ lid: string; pn: string }>) => {
+						storedPairs.push(...pairs)
+					}
+				},
+				decryptMessage: async () => proto.Message.encode({ conversation: 'hi' }).finish(),
+				migrateSession: async () => undefined
+			} as unknown as SignalRepositoryWithLIDStore
+
+			const stanzaWithoutSenderPn: BinaryNode = {
+				...message({
+					id: 'MSG_SYNC_NO_SENDER_PN',
+					from: '111111111111111:42@lid',
+					recipient: peerLid,
+					peer_recipient_pn: PEER_ID
+				}),
+				content: [{ tag: 'enc', attrs: { v: '2', type: 'msg' }, content: new Uint8Array([1, 2, 3]) }]
+			}
+
+			const testLogger = P({ level: 'silent' })
+			const first = decryptMessageNode(stanzaWithoutSenderPn, ME_ID, ME_LID, mockRepo, testLogger)
+			await first.decrypt()
+			expect(storedPairs).toEqual([])
+
+			const stanzaWithSenderPn: BinaryNode = {
+				...message({
+					id: 'MSG_SYNC_WITH_SENDER_PN',
+					from: '111111111111111:42@lid',
+					recipient: peerLid,
+					sender_pn: ME_ID,
+					peer_recipient_pn: PEER_ID
+				}),
+				content: [{ tag: 'enc', attrs: { v: '2', type: 'msg' }, content: new Uint8Array([1, 2, 3]) }]
+			}
+
+			const second = decryptMessageNode(stanzaWithSenderPn, ME_ID, ME_LID, mockRepo, testLogger)
+			await second.decrypt()
+			expect(storedPairs).toEqual([{ lid: '111111111111111:42@lid', pn: ME_ID }])
+		})
 	})
 })
 
