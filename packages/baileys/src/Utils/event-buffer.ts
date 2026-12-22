@@ -459,6 +459,16 @@ function append<E extends BufferableEvent>(
 				data.historySets.pastParticipants = [...merged.values()]
 			}
 
+			if (eventData.lidPnMappings?.length) {
+				const merged = (data.historySets.lidPnMappings ??= new Map())
+				for (const mapping of eventData.lidPnMappings) {
+					const key = `${mapping.lid}:${mapping.pn}`
+					// a repeated pair moves to the end, as the last pair of a contact is the current one
+					merged.delete(key)
+					merged.set(key, mapping)
+				}
+			}
+
 			if (isSyncChunk) {
 				data.historySets.progress = eventData.progress
 				data.historySets.chunkOrder = eventData.chunkOrder
@@ -861,6 +871,7 @@ function consolidateEvents(data: BufferedEventData) {
 			chats: Object.values(data.historySets.chats),
 			messages: Object.values(data.historySets.messages),
 			contacts: Object.values(data.historySets.contacts),
+			...(data.historySets.lidPnMappings ? { lidPnMappings: [...data.historySets.lidPnMappings.values()] } : {}),
 			pastParticipants: data.historySets.pastParticipants,
 			syncType: data.historySets.syncType,
 			progress: data.historySets.progress,
