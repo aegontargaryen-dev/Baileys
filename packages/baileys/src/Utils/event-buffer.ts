@@ -254,6 +254,31 @@ export const makeEventBuffer = (logger: ILogger): BaileysBufferableEventEmitter 
 				}
 			}
 
+			if (isBuffering && event === 'messaging-history.set' && !data.historySets.empty) {
+				const incoming = evData as BaileysEventMap['messaging-history.set']
+				const incomingIsSyncChunk = incoming.syncType !== undefined && incoming.syncType !== null
+				const bufferedIsSyncChunk = data.historySets.syncType !== undefined && data.historySets.syncType !== null
+				const incomingRequestId = incoming.peerDataRequestSessionId ?? null
+				const bufferedRequestId = data.historySets.peerDataRequestSessionId ?? null
+				if (incomingIsSyncChunk && bufferedIsSyncChunk && bufferedRequestId !== incomingRequestId) {
+					ev.emit('event', {
+						'messaging-history.set': {
+							chats: Object.values(data.historySets.chats),
+							messages: Object.values(data.historySets.messages),
+							contacts: Object.values(data.historySets.contacts),
+							...(data.historySets.lidPnMappings ? { lidPnMappings: [...data.historySets.lidPnMappings.values()] } : {}),
+							pastParticipants: data.historySets.pastParticipants,
+							syncType: data.historySets.syncType,
+							progress: data.historySets.progress,
+							isLatest: data.historySets.isLatest,
+							chunkOrder: data.historySets.chunkOrder,
+							peerDataRequestSessionId: data.historySets.peerDataRequestSessionId
+						}
+					})
+					data.historySets = makeBufferData().historySets
+				}
+			}
+
 			if (isBuffering && (event === 'agent.update' || event === 'chat-assignment.update')) {
 				assignmentEvents.push({ [event]: evData })
 				return true
@@ -346,7 +371,7 @@ const makeBufferData = (): BufferedEventData => {
 			chats: {},
 			messages: {},
 			contacts: {},
-			isLatest: false,
+			isLatest: undefined,
 			empty: true
 		},
 		chatUpserts: {},
@@ -475,7 +500,9 @@ function append<E extends BufferableEvent>(
 				data.historySets.peerDataRequestSessionId = eventData.peerDataRequestSessionId
 			}
 
-			data.historySets.isLatest = eventData.isLatest || data.historySets.isLatest
+			if (eventData.isLatest !== undefined) {
+				data.historySets.isLatest = eventData.isLatest || Boolean(data.historySets.isLatest)
+			}
 
 			break
 		case 'chats.upsert':

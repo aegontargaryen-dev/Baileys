@@ -157,7 +157,7 @@ export type BufferedEventData = {
 		messages: { [uqId: string]: WAMessage }
 		lidPnMappings?: Map<string, LIDMapping>
 		empty: boolean
-		isLatest: boolean
+		isLatest?: boolean
 		progress?: number | null
 		syncType?: proto.HistorySync.HistorySyncType
 		pastParticipants?: proto.IPastParticipants[]
